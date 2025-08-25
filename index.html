@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>K-Means Centroid Cluster Demo</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f7f7f7; margin: 0; padding: 0; }
+        .container { max-width: 900px; margin: 30px auto; background: #fff; border-radius: 8px; box-shadow: 0 2px 8px #ccc; padding: 24px; }
+        h1 { text-align: center; }
+        .controls { display: flex; gap: 24px; justify-content: center; margin-bottom: 16px; flex-wrap: wrap; }
+        .controls label { font-weight: bold; margin-right: 8px; }
+        .controls input[type=range] { width: 120px; }
+        .buttons { display: flex; gap: 16px; justify-content: center; margin-bottom: 16px; }
+        canvas { background: #fff; border: 1px solid #aaa; display: block; margin: 0 auto; border-radius: 6px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>K-Means Centroid Cluster Demo</h1>
+        <div class="controls">
+            <div>
+                <label for="pointsRange">Points:</label>
+                <input type="range" id="pointsRange" min="10" max="150" value="50">
+                <span id="pointsValue">50</span>
+            </div>
+            <div>
+                <label for="centroidsRange">Centroids:</label>
+                <input type="range" id="centroidsRange" min="1" max="5" value="3">
+                <span id="centroidsValue">3</span>
+            </div>
+        </div>
+        <div class="buttons">
+            <button id="matchBtn">Match</button>
+            <button id="moveBtn">Move</button>
+            <button id="resetBtn">Reset</button>
+        </div>
+        <canvas id="graph" width="700" height="700"></canvas>
+    </div>
+    <script>
+        // Graph settings
+        const canvas = document.getElementById('graph');
+        const ctx = canvas.getContext('2d');
+        const size = 700;
+        const axisMin = -10, axisMax = 10;
+        const axisRange = axisMax - axisMin;
+        // UI elements
+        const pointsRange = document.getElementById('pointsRange');
+        const centroidsRange = document.getElementById('centroidsRange');
+        const pointsValue = document.getElementById('pointsValue');
+        const centroidsValue = document.getElementById('centroidsValue');
+        const matchBtn = document.getElementById('matchBtn');
+        const moveBtn = document.getElementById('moveBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        // Data
+        let points = [];
+        let centroids = [];
+        let assignments = [];
+        let centroidColors = [];
+        // Utility
+        function axisToCanvas(x, y) {
+            // Map (-10,10) to canvas coordinates
+            const px = ((x - axisMin) / axisRange) * size;
+            const py = size - ((y - axisMin) / axisRange) * size;
+            return [px, py];
+        }
+        function randomColor() {
+            // Generate a random color
+            const h = Math.floor(Math.random() * 360);
+            return `hsl(${h}, 80%, 50%)`;
+        }
+        function randomPoint() {
+            // Ensure points/centroids are fully within the graph by adding a margin
+            // Margin in canvas pixels, convert to axis units
+            const marginPx = 12; // max radius for centroids
+            const marginAxis = marginPx / size * axisRange;
+            return [
+                Math.random() * (axisRange - 2 * marginAxis) + axisMin + marginAxis,
+                Math.random() * (axisRange - 2 * marginAxis) + axisMin + marginAxis
+            ];
+        }
+        function distance(a, b) {
+            return Math.sqrt((a[0]-b[0])**2 + (a[1]-b[1])**2);
+        }
+        function resetData() {
+            points = Array.from({length: pointsRange.value}, randomPoint);
+            centroids = Array.from({length: centroidsRange.value}, randomPoint);
+            centroidColors = Array.from({length: centroidsRange.value}, randomColor);
+            assignments = Array(points.length).fill(-1);
+        }
+        function drawGraph() {
+            ctx.clearRect(0, 0, size, size);
+            // Draw axes
+            ctx.strokeStyle = '#aaa';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            // X axis
+            ctx.moveTo(0, size/2); ctx.lineTo(size, size/2);
+            // Y axis
+            ctx.moveTo(size/2, 0); ctx.lineTo(size/2, size);
+            ctx.stroke();
+            // Draw grid
+            ctx.strokeStyle = '#eee';
+            for(let i=axisMin; i<=axisMax; i++) {
+                let [x, y0] = axisToCanvas(i, axisMin);
+                let [xUnused, y1] = axisToCanvas(i, axisMax);
+                ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke();
+                let [x0, y] = axisToCanvas(axisMin, i);
+                let [x1, yUnused] = axisToCanvas(axisMax, i);
+                ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+            }
+            // Draw centroids
+            centroids.forEach((c, i) => {
+                const [x, y] = axisToCanvas(c[0], c[1]);
+                ctx.beginPath();
+                ctx.arc(x, y, 12, 0, 2*Math.PI);
+                ctx.fillStyle = centroidColors[i];
+                ctx.fill();
+                ctx.strokeStyle = '#333';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+                ctx.font = 'bold 16px Arial';
+                ctx.fillStyle = '#222';
+                ctx.fillText(`C${i+1}`, x+14, y-14);
+            });
+            // Draw points and lines
+            points.forEach((p, idx) => {
+                const [x, y] = axisToCanvas(p[0], p[1]);
+                let centroidIdx = assignments[idx];
+                if(centroidIdx !== -1) {
+                    // Draw line to centroid
+                    const [cx, cy] = axisToCanvas(centroids[centroidIdx][0], centroids[centroidIdx][1]);
+                    ctx.beginPath();
+                    ctx.moveTo(x, y);
+                    ctx.lineTo(cx, cy);
+                    ctx.strokeStyle = centroidColors[centroidIdx];
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
+            });
+            points.forEach((p, idx) => {
+                const [x, y] = axisToCanvas(p[0], p[1]);
+                let centroidIdx = assignments[idx];
+                ctx.beginPath();
+                ctx.arc(x, y, 7, 0, 2*Math.PI);
+                ctx.fillStyle = centroidIdx !== -1 ? centroidColors[centroidIdx] : '#666';
+                ctx.fill();
+                ctx.strokeStyle = '#222';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            });
+        }
+        function matchPoints() {
+            // Assign each point to closest centroid
+            assignments = points.map(p => {
+                let minDist = Infinity, minIdx = -1;
+                centroids.forEach((c, i) => {
+                    let d = distance(p, c);
+                    if(d < minDist) { minDist = d; minIdx = i; }
+                });
+                return minIdx;
+            });
+        }
+        function moveCentroids() {
+            // Move centroids to mean of assigned points
+            centroids = centroids.map((c, i) => {
+                let assigned = points.filter((_, idx) => assignments[idx] === i);
+                if(assigned.length === 0) return c;
+                let sumX = assigned.reduce((acc, p) => acc + p[0], 0);
+                let sumY = assigned.reduce((acc, p) => acc + p[1], 0);
+                return [sumX/assigned.length, sumY/assigned.length];
+            });
+        }
+        function updateSliders() {
+            pointsValue.textContent = pointsRange.value;
+            centroidsValue.textContent = centroidsRange.value;
+        }
+        // Event listeners
+        pointsRange.addEventListener('input', () => {
+            updateSliders();
+            resetData();
+            drawGraph();
+        });
+        centroidsRange.addEventListener('input', () => {
+            updateSliders();
+            resetData();
+            drawGraph();
+        });
+        matchBtn.addEventListener('click', () => {
+            matchPoints();
+            drawGraph();
+        });
+        moveBtn.addEventListener('click', () => {
+            moveCentroids();
+            drawGraph();
+        });
+        resetBtn.addEventListener('click', () => {
+            resetData();
+            drawGraph();
+        });
+        // Initial setup
+        updateSliders();
+        resetData();
+        drawGraph();
+    </script>
+</body>
+</html>
